@@ -1180,6 +1180,24 @@ const TK = (() => {
   for (const [x, y, r] of P) { I += r*r*(r*r/2 + (x-cx)**2 + (y-cy)**2); ext = Math.max(ext, Math.hypot(x-cx, y-cy) + r); }
   return {parts: P.map(([x, y, r]) => ({x: x - cx, y: y - cy, r})), imgX: -cx, imgY: -cy, I1: I/A, ext};
 })();
+// The Christmas tree is a rigid body too: circles tiling its star, three tiers and trunk (x, y, radius in units of
+// TREE_U px, from the middle of the drawing), so it catches on things by its branch tips and tips over like a real tree.
+const TREE_U = 31.5;         // px per drawing unit (about 60 px tall overall)
+const TREE = (() => {
+  const P = [[0,-0.93,0.14],                                                 // star
+             [0,-0.55,0.19], [-0.24,-0.33,0.13], [0.24,-0.33,0.13],          // top tier
+             [0,-0.1,0.28], [-0.42,0.09,0.15], [0.42,0.09,0.15],             // middle tier
+             [0,0.36,0.3], [-0.62,0.5,0.16], [0.62,0.5,0.16], [-0.34,0.52,0.15], [0.34,0.52,0.15],   // bottom tier
+             [0,0.8,0.12]].map(([x, y, r]) => [x*TREE_U, y*TREE_U, r*TREE_U]);                     // trunk
+  let A = 0, cx = 0, cy = 0;
+  for (const [x, y, r] of P) { A += r*r; cx += r*r*x; cy += r*r*y; }
+  cx /= A; cy /= A;
+  let I = 0, ext = 0;
+  for (const [x, y, r] of P) { I += r*r*(r*r/2 + (x-cx)**2 + (y-cy)**2); ext = Math.max(ext, Math.hypot(x-cx, y-cy) + r); }
+  return {parts: P.map(([x, y, r]) => ({x: x - cx, y: y - cy, r})), imgX: -cx, imgY: -cy, I1: I/A, ext};
+})();
+const TREE_M = 15;           // weight, in tennis balls
+const TREE_E = 0.5;          // bounciness
 const TURKEY_M = 60;         // weight, in tennis balls
 const TURKEY_E = 0.55;       // bounciness: livelier than a real roast, a bit short of a tennis ball
 const TURKEY_MU = 0.6;       // friction where it touches things
@@ -1213,8 +1231,9 @@ function launchBalls(n = 15, onlyTurkeys = false) {   // onlyTurkeys: the racket
   const topRow = radios.filter(r => radios.length && Math.abs(r.top - radios[0].top) < 2);
   for (let i = 0; i < n; i++) {
     const turkey = THANKSGIVING && (onlyTurkeys || Math.random() < 0.1);   // about 1 in 10 is a roast turkey, for Thanksgiving
-    const kind = turkey ? null : holidayKind(), r = turkey ? TK.ext : kindRadius(kind);
-    const m = turkey ? TURKEY_M : (r/BALL_R)**2;   // weight goes with size: a turkey or a big tree shoves small things aside
+    const kind = turkey ? null : holidayKind(), tree = kind === 'tree';
+    const r = turkey ? TK.ext : tree ? TREE.ext : kindRadius(kind);
+    const m = turkey ? TURKEY_M : tree ? TREE_M : (r/BALL_R)**2;   // weight goes with size: a turkey or a tree shoves small things aside
     const vx = (Math.random() < 0.5 ? -1 : 1)*(30 + Math.random()*60), y = -r;   // always some sideways drift; start just above the page top
     let x = r + Math.random()*(W - 2*r);
     if (topRow.length) {
@@ -1223,7 +1242,8 @@ function launchBalls(n = 15, onlyTurkeys = false) {   // onlyTurkeys: the racket
       x = aim - vx*Math.sqrt(2*fall/GRAVITY);
     }
     x = Math.max(r, Math.min(W - r, x));
-    balls.push(turkey ? {x, y, vx, vy: 0, ang: 0, w: (Math.random() - 0.5)*0.6, age: 0, turkey, r, m, I: m*TK.I1, fromRacket: onlyTurkeys, hits: TURKEY_HITS}
+    balls.push(turkey ? {x, y, vx, vy: 0, ang: 0, w: (Math.random() - 0.5)*0.6, age: 0, turkey, rigid: true, shape: TK, e: TURKEY_E, r, m, I: m*TK.I1, fromRacket: onlyTurkeys, hits: TURKEY_HITS}
+              : tree ? {x, y, vx, vy: 0, ang: (Math.random() - 0.5)*0.3, w: (Math.random() - 0.5)*0.6, age: 0, kind, rigid: true, shape: TREE, e: TREE_E, r, m, I: m*TREE.I1}
                       : {x, y, vx, vy: 0, spin: Math.random()*6.3, age: 0, r, m, kind});
   }
   startBallLoop();
@@ -1362,9 +1382,9 @@ function drawFragments(g, ox, oy) {
 }
 
 // ── Turkey physics (rigid body) ──
-function turkeyParts(t) {                        // its circles in page coordinates
+function turkeyParts(t) {                        // a rigid body's circles (turkey's or tree's) in page coordinates
   const c = Math.cos(t.ang), s = Math.sin(t.ang);
-  return TK.parts.map(p => ({x: t.x + c*p.x - s*p.y, y: t.y + s*p.x + c*p.y, r: p.r}));
+  return (t.shape || TK).parts.map(p => ({x: t.x + c*p.x - s*p.y, y: t.y + s*p.x + c*p.y, r: p.r}));
 }
 // Closest contact between a circle and a rounded rectangle (same rule the balls use): [nx, ny, overlap] or null.
 function rrContact(x, y, r, o) {
@@ -1398,12 +1418,12 @@ function stepTurkey(t, h, obs, pageW, rx, ry) {
     for (const p of turkeyParts(t)) {
       if (p.x + p.r <= o.l || p.x - p.r >= o.r || p.y + p.r <= o.t || p.y - p.r >= o.b) continue;
       const c = rrContact(p.x, p.y, p.r, o);
-      if (c) turkeyContact(t, c[0], c[1], c[2], p.x - c[0]*p.r, p.y - c[1]*p.r, 0, 0, TURKEY_E);
+      if (c) turkeyContact(t, c[0], c[1], c[2], p.x - c[0]*p.r, p.y - c[1]*p.r, 0, 0, t.e ?? TURKEY_E);
     }
   }
   for (const p of turkeyParts(t)) {              // the page's side edges
-    if (p.x < p.r) turkeyContact(t, 1, 0, p.r - p.x, p.x - p.r, p.y, 0, 0, TURKEY_E);
-    else if (p.x > pageW - p.r) turkeyContact(t, -1, 0, p.x - (pageW - p.r), p.x + p.r, p.y, 0, 0, TURKEY_E);
+    if (p.x < p.r) turkeyContact(t, 1, 0, p.r - p.x, p.x - p.r, p.y, 0, 0, t.e ?? TURKEY_E);
+    else if (p.x > pageW - p.r) turkeyContact(t, -1, 0, p.x - (pageW - p.r), p.x + p.r, p.y, 0, 0, t.e ?? TURKEY_E);
   }
   if (racket.placed && t.x + E > rx - 10 && t.x - E < rx + RK.w + 10 && t.y + E > ry - 10 && t.y - E < ry + RK.h + 10) {
     for (const p of turkeyParts(t)) {
@@ -1411,7 +1431,7 @@ function stepTurkey(t, h, obs, pageW, rx, ry) {
       if (c && turkeyContact(t, c.nx, c.ny, c.pen, p.x - c.nx*p.r, p.y - c.ny*p.r, racket.vx, racket.vy, RK.e) > 40
           && (racket.held || racket.returning)) {
         t.age = 0;                               // a swing restarts its fade-out clock too
-        if (racket.held) turkeyStruck(t);
+        if (racket.held && t.turkey) turkeyStruck(t);
       }
     }
   }
@@ -1447,7 +1467,7 @@ function turkeysCollide(a, b) {
     const un = rvx*nx + rvy*ny;
     if (un >= 0) continue;
     const rna = rax*ny - ray*nx, rnb = rbx*ny - rby*nx;
-    const j = -(1 + (-un > 60 ? TURKEY_E : 0))*un/(1/a.m + 1/b.m + rna*rna/a.I + rnb*rnb/b.I);
+    const j = -(1 + (-un > 60 ? Math.min(a.e ?? TURKEY_E, b.e ?? TURKEY_E) : 0))*un/(1/a.m + 1/b.m + rna*rna/a.I + rnb*rnb/b.I);
     a.vx -= j*nx/a.m; a.vy -= j*ny/a.m; a.w -= rna*j/a.I; b.vx += j*nx/b.m; b.vy += j*ny/b.m; b.w += rnb*j/b.I;
     const tx = -ny, ty = nx, ut = rvx*tx + rvy*ty, rta = rax*ty - ray*tx, rtb = rbx*ty - rby*tx, lim = TURKEY_MU*j;
     const jt = Math.max(-lim, Math.min(lim, -ut/(1/a.m + 1/b.m + rta*rta/a.I + rtb*rtb/b.I)));
@@ -1456,10 +1476,11 @@ function turkeysCollide(a, b) {
 }
 
 // ── Christmas: what each falling "ball" looks like. Each bounces as a circle of its own size (and weight to match):
-//    gifts about 31 px across (twice a tennis ball), trees and wreaths about 60 px. Each keeps its look as it falls.
+//    gifts about 31 px across (twice a tennis ball), wreaths about 60 px. Trees (about 60 px tall) are rigid bodies
+//    tiled with circles, like the turkey (see TREE). Each keeps its look as it falls.
 const GIFT_COLORS = [['#c62828', '#ffd54f'], ['#1565c0', '#e0e0e0'], ['#2e7d32', '#ef5350'], ['#6a1b9a', '#ffd54f'],
                      ['#ef6c00', '#2e7d32'], ['#00838f', '#fff59d'], ['#ad1457', '#f5f5f5'], ['#f5f5f5', '#c62828']];
-const KIND_R = {ball: BALL_R, gift: BALL_R*2, tree: 30, wreath: 30};
+const KIND_R = {ball: BALL_R, gift: BALL_R*2, tree: 30, wreath: 30};   // trees use their circle tiling (TREE) instead
 const kindRadius = kind => KIND_R[(kind || 'ball').replace(/\d+$/, '')] || BALL_R;
 function holidayKind() {
   if (!CHRISTMAS) return 'ball';
@@ -1504,6 +1525,15 @@ function drawWreath(g) {                         // a ring of greenery with red 
   for (const sx of [-1, 1]) { g.beginPath(); g.moveTo(0, R*0.78); g.lineTo(sx*R*0.45, R*0.55); g.lineTo(sx*R*0.45, R*1.0); g.closePath(); g.fill(); }
   g.beginPath(); g.arc(0, R*0.78, R*0.13, 0, Math.PI*2); g.fill();
 }
+function drawRigidTree(g, x, y, ang, alpha) {   // the tree picture, turned about its centre of mass
+  g.save(); g.globalAlpha = alpha; g.translate(x, y); g.rotate(ang); g.translate(TREE.imgX, TREE.imgY);
+  const k = TREE_U/(BALL_R*1.05); g.scale(k, k); drawTree(g);   // drawTree draws at 1.05 tennis-ball radii per unit
+  g.restore();
+  if (window.SHOW_SHAPES) { g.save(); g.strokeStyle = 'rgba(255,0,0,.8)'; g.lineWidth = 1;
+    const c = Math.cos(ang), s = Math.sin(ang);
+    for (const p of TREE.parts) { g.beginPath(); g.arc(x + c*p.x - s*p.y, y + s*p.x + c*p.y, p.r, 0, Math.PI*2); g.stroke(); }
+    g.restore(); }
+}
 function drawBall(g, x, y, spin, alpha, kind = 'ball', r = BALL_R) {
   g.save(); g.globalAlpha = alpha; g.translate(x, y);
   if (kind !== 'ball') {
@@ -1532,13 +1562,13 @@ function tickBalls(now) {
   const racketMoving = stepRacket(dt);
   // Small sub-steps (sized for the fastest ball plus the racket's own speed) so nothing skips through a button, another
   // ball or the racket between frames. The racket slides from last frame's spot to this one's across the sub-steps.
-  let vmax = 0; for (const b of balls) vmax = Math.max(vmax, Math.hypot(b.vx, Math.abs(b.vy) + GRAVITY*dt) + (b.turkey ? Math.abs(b.w)*b.r : 0));
+  let vmax = 0; for (const b of balls) vmax = Math.max(vmax, Math.hypot(b.vx, Math.abs(b.vy) + GRAVITY*dt) + (b.rigid ? Math.abs(b.w)*b.r : 0));
   if (balls.length) vmax += Math.hypot(racket.vx, racket.vy);
   const steps = Math.max(1, Math.min(400, Math.ceil(vmax*dt / (BALL_R/2)))), h = dt/steps;
   for (let s = 0; s < steps; s++) {
     const f = (s + 1)/steps, rx = racket.px + (racket.x - racket.px)*f, ry = racket.py + (racket.y - racket.py)*f;
     for (const b of balls) {
-      if (b.turkey) { stepTurkey(b, h, obs, pageW, rx, ry); continue; }
+      if (b.rigid) { stepTurkey(b, h, obs, pageW, rx, ry); continue; }
       b.vy += GRAVITY*h; b.x += b.vx*h; b.y += b.vy*h;
       for (const o of obs) if (b.x + b.r > o.l && b.x - b.r < o.r && b.y + b.r > o.t && b.y - b.r < o.b) bounceBall(b, o);
       if (racket.placed) hitRacket(b, rx, ry);
@@ -1548,16 +1578,16 @@ function tickBalls(now) {
     }
     for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) {
       const a = balls[i], c = balls[j];
-      if (!a.turkey && !c.turkey) ballsCollide(a, c);
-      else if (a.turkey && c.turkey) turkeysCollide(a, c);
-      else if (a.turkey) ballHitsTurkey(c, a); else ballHitsTurkey(a, c);
+      if (!a.rigid && !c.rigid) ballsCollide(a, c);
+      else if (a.rigid && c.rigid) turkeysCollide(a, c);
+      else if (a.rigid) ballHitsTurkey(c, a); else ballHitsTurkey(a, c);
     }
   }
   // Spin: while a ball is really moving, the seams turn with its sideways travel. Once it's essentially still (wedged
   // between buttons or other balls, it can twitch without going anywhere), the spin dies away by a fixed fraction each frame.
   for (const b of balls) {
     if (b.y + b.r > scrollY) b.age += dt;       // the fade-out clock pauses while it's up above the top of the screen, so a big hit can come back down
-    if (b.turkey) continue;                      // turkeys turn by their own physics
+    if (b.rigid) continue;                       // turkeys and trees turn by their own physics
     // Velocity from actual travel, averaged over the last several frames so back-and-forth twitching cancels out.
     const dx = b.x - (b.lx ?? b.x), dy = b.y - (b.ly ?? b.y); b.lx = b.x; b.ly = b.y;
     if (dt) { b.mx = 0.95*(b.mx ?? b.vx) + 0.05*dx/dt; b.my = 0.95*(b.my ?? b.vy) + 0.05*dy/dt; }
@@ -1574,9 +1604,9 @@ function tickBalls(now) {
   const ox = scrollX + box.left, oy = scrollY + box.top;
   for (const b of balls) {
     const x = b.x - ox, y = b.y - oy;
-    const reach = b.turkey ? b.r + 10 : b.r*1.4 + 2;
+    const reach = b.rigid ? b.r + 10 : b.r*1.4 + 2;
     if (x < -reach || x > W + reach || y < -reach || y > H + reach) continue;
-    (b.turkey ? drawTurkey : drawBall)(g, x, y, b.turkey ? b.ang : b.spin, Math.min(1, BALL_MAX_AGE - b.age), b.kind, b.r);
+    (b.turkey ? drawTurkey : b.shape === TREE ? drawRigidTree : drawBall)(g, x, y, b.rigid ? b.ang : b.spin, Math.min(1, BALL_MAX_AGE - b.age), b.kind, b.r);
   }
   drawFragments(g, ox, oy);
   if (balls.length || racketMoving || fragments.length) requestAnimationFrame(tickBalls); else ballsRunning = false;
