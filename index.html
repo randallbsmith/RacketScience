@@ -1213,7 +1213,8 @@ function launchBalls(n = 15, onlyTurkeys = false) {   // onlyTurkeys: the racket
   const topRow = radios.filter(r => radios.length && Math.abs(r.top - radios[0].top) < 2);
   for (let i = 0; i < n; i++) {
     const turkey = THANKSGIVING && (onlyTurkeys || Math.random() < 0.1);   // about 1 in 10 is a roast turkey, for Thanksgiving
-    const r = turkey ? TK.ext : BALL_R, m = turkey ? TURKEY_M : 1;   // a turkey is far heavier, so it shoves tennis balls aside
+    const kind = turkey ? null : holidayKind(), r = turkey ? TK.ext : kindRadius(kind);
+    const m = turkey ? TURKEY_M : (r/BALL_R)**2;   // weight goes with size: a turkey or a big tree shoves small things aside
     const vx = (Math.random() < 0.5 ? -1 : 1)*(30 + Math.random()*60), y = -r;   // always some sideways drift; start just above the page top
     let x = r + Math.random()*(W - 2*r);
     if (topRow.length) {
@@ -1223,7 +1224,7 @@ function launchBalls(n = 15, onlyTurkeys = false) {   // onlyTurkeys: the racket
     }
     x = Math.max(r, Math.min(W - r, x));
     balls.push(turkey ? {x, y, vx, vy: 0, ang: 0, w: (Math.random() - 0.5)*0.6, age: 0, turkey, r, m, I: m*TK.I1, fromRacket: onlyTurkeys, hits: TURKEY_HITS}
-                      : {x, y, vx, vy: 0, spin: Math.random()*6.3, age: 0, r, m, kind: holidayKind()});
+                      : {x, y, vx, vy: 0, spin: Math.random()*6.3, age: 0, r, m, kind});
   }
   startBallLoop();
 }
@@ -1454,10 +1455,12 @@ function turkeysCollide(a, b) {
   }
 }
 
-// ── Christmas: what each falling "ball" looks like. They all bounce as the same small circle (about 16 px across, so
-//    they still fit between the Yes/No/Maybe buttons); only the picture changes. Each one keeps its look as it falls.
+// ── Christmas: what each falling "ball" looks like. Each bounces as a circle of its own size (and weight to match):
+//    gifts about 31 px across (twice a tennis ball), trees and wreaths about 60 px. Each keeps its look as it falls.
 const GIFT_COLORS = [['#c62828', '#ffd54f'], ['#1565c0', '#e0e0e0'], ['#2e7d32', '#ef5350'], ['#6a1b9a', '#ffd54f'],
                      ['#ef6c00', '#2e7d32'], ['#00838f', '#fff59d'], ['#ad1457', '#f5f5f5'], ['#f5f5f5', '#c62828']];
+const KIND_R = {ball: BALL_R, gift: BALL_R*2, tree: 30, wreath: 30};
+const kindRadius = kind => KIND_R[(kind || 'ball').replace(/\d+$/, '')] || BALL_R;
 function holidayKind() {
   if (!CHRISTMAS) return 'ball';
   const r = Math.random();
@@ -1501,10 +1504,11 @@ function drawWreath(g) {                         // a ring of greenery with red 
   for (const sx of [-1, 1]) { g.beginPath(); g.moveTo(0, R*0.78); g.lineTo(sx*R*0.45, R*0.55); g.lineTo(sx*R*0.45, R*1.0); g.closePath(); g.fill(); }
   g.beginPath(); g.arc(0, R*0.78, R*0.13, 0, Math.PI*2); g.fill();
 }
-function drawBall(g, x, y, spin, alpha, kind = 'ball') {
+function drawBall(g, x, y, spin, alpha, kind = 'ball', r = BALL_R) {
   g.save(); g.globalAlpha = alpha; g.translate(x, y);
   if (kind !== 'ball') {
     g.rotate(spin);                             // gifts, trees and wreaths tumble as they roll
+    g.scale(r/BALL_R, r/BALL_R);                // the pictures are drawn at tennis-ball size, then scaled up
     if (kind === 'tree') drawTree(g); else if (kind === 'wreath') drawWreath(g); else drawGift(g, +kind.slice(4));
     g.restore(); return;
   }
@@ -1570,9 +1574,9 @@ function tickBalls(now) {
   const ox = scrollX + box.left, oy = scrollY + box.top;
   for (const b of balls) {
     const x = b.x - ox, y = b.y - oy;
-    const reach = b.turkey ? b.r + 10 : 2*BALL_R;
+    const reach = b.turkey ? b.r + 10 : b.r*1.4 + 2;
     if (x < -reach || x > W + reach || y < -reach || y > H + reach) continue;
-    (b.turkey ? drawTurkey : drawBall)(g, x, y, b.turkey ? b.ang : b.spin, Math.min(1, BALL_MAX_AGE - b.age), b.kind);
+    (b.turkey ? drawTurkey : drawBall)(g, x, y, b.turkey ? b.ang : b.spin, Math.min(1, BALL_MAX_AGE - b.age), b.kind, b.r);
   }
   drawFragments(g, ox, oy);
   if (balls.length || racketMoving || fragments.length) requestAnimationFrame(tickBalls); else ballsRunning = false;
