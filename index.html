@@ -387,14 +387,6 @@
 
   .weather[hidden] { display: none; }
 
-  /* Today's court photo under the title, with its caption laid over the top in white on a dark band */
-  .morning-photo { position: relative; max-width: 680px; margin: 0 auto 14px; border-radius: 10px; overflow: hidden;
-    border: 1px solid #cbd9d0; }
-  .morning-photo img { display: block; width: 100%; height: auto; }
-  .morning-photo figcaption { position: absolute; left: 0; right: 0; top: 0; padding: 10px 14px 22px;
-    color: #fff; font-weight: 700; font-size: clamp(15px, 3.2vw, 20px); text-shadow: 0 1px 3px rgba(0,0,0,.7);
-    background: linear-gradient(rgba(0,0,0,.6), rgba(0,0,0,0)); }
-
   #hit-count { position: fixed; left: 50%; top: 50%; z-index: 60; pointer-events: none; user-select: none; opacity: 0;
     transform: translate(-50%, -50%); font: 900 min(36vw, 220px)/1 system-ui, sans-serif; color: #e08a2c;
     /* white outline from a ring of shadows: traces only the outer edge (a text stroke also traces the seams inside
@@ -475,11 +467,6 @@
     <h1><img src="racket-left.png" alt=""> <span>Racket Science!</span> <img src="racket-right.png" alt=""></h1>
     <p class="current-date" id="current-date"></p>
   </header>
-
-  <figure class="morning-photo">
-    <img src="photos/court-rain.jpg" alt="The courts this morning, soaked with rain and puddled under a grey sky">
-    <figcaption>Photo from this morning: 7:30 AM Tuesday</figcaption>
-  </figure>
 
   <section class="weather" id="weather" hidden aria-label="Weather forecast for the game day">
     <div class="weather-summary" id="weather-summary"></div>
